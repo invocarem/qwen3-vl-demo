@@ -6,9 +6,29 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "accelerate>=1.13.0",
+    "bitsandbytes>=0.49.0",
+    "fastapi>=0.115.0",
+    "python-multipart>=0.0.12",
     "pillow>=12.2.0",
     "qwen-vl-utils>=0.0.14",
     "torch>=2.12.0",
     "torchvision>=0.27.0",
     "transformers>=5.10.1",
+    "uvicorn[standard]>=0.32.0",
+]
+
+[project.scripts]
+qwen3-vl-server = "server:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+only-include = [
+    "main.py",
+    "server.py",
+    "service.py",
+    "inference.py",
+    "grounding.py",
 ]

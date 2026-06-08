@@ -6,8 +6,8 @@ import argparse
 import json
 from pathlib import Path
 
-from grounding import DEFAULT_USER_PROMPT, build_messages, parse_detections
-from inference import DEFAULT_MODEL_ID, Qwen3VLRunner, load_image_size
+from grounding import DEFAULT_USER_PROMPT
+from service import GroundingConfig, GroundingService
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -26,14 +26,32 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--model",
-        default=DEFAULT_MODEL_ID,
+        default=None,
         help="Hugging Face model id. Weights download automatically on first run.",
     )
     parser.add_argument(
         "--max-new-tokens",
         type=int,
-        default=1024,
-        help="Maximum tokens to generate.",
+        default=512,
+        help="Maximum tokens to generate (lower uses less memory).",
+    )
+    parser.add_argument(
+        "--quantize",
+        choices=("none", "8bit", "4bit"),
+        default="none",
+        help="Weight quantization. Use 4bit when vLLM or another model already uses GPU memory.",
+    )
+    parser.add_argument(
+        "--max-gpu-memory",
+        default=None,
+        metavar="SIZE",
+        help='Cap GPU memory for loading (e.g. "9GiB"). Overflow goes to CPU/unified memory.',
+    )
+    parser.add_argument(
+        "--max-pixels",
+        type=int,
+        default=None,
+        help="Resize large images to at most this many pixels (e.g. 1048576 for 1024x1024).",
     )
     parser.add_argument(
         "--raw",
@@ -49,45 +67,27 @@ def main() -> None:
     if not image_path.is_file():
         raise SystemExit(f"Image not found: {image_path}")
 
-    print(f"Loading model: {args.model}")
+    config = GroundingConfig.from_env()
+    if args.model is not None:
+        config.model_id = args.model
+    config.max_new_tokens = args.max_new_tokens
+    config.quantization = args.quantize
+    config.max_gpu_memory = args.max_gpu_memory
+    if args.max_pixels is not None:
+        config.max_pixels = args.max_pixels
+
+    print(f"Loading model: {config.model_id}")
     print("Note: first run downloads weights from Hugging Face into the local cache.")
-    runner = Qwen3VLRunner(
-        model_id=args.model,
-        max_new_tokens=args.max_new_tokens,
-    )
+    service = GroundingService(config)
+    service.load()
 
-    messages = build_messages(str(image_path), user_prompt=args.prompt)
     print(f"Running grounding on: {image_path}")
-    output_text = runner.generate(messages)
-
-    if args.raw:
-        print(output_text)
-        return
-
-    image_width, image_height = load_image_size(image_path)
-    detections = parse_detections(
-        output_text,
-        image_width=image_width,
-        image_height=image_height,
+    result = service.run(
+        image_path,
+        prompt=args.prompt,
+        max_pixels=args.max_pixels,
+        raw=args.raw,
     )
-
-    result = {
-        "image": str(image_path),
-        "image_size": {"width": image_width, "height": image_height},
-        "model_output": output_text,
-        "detections": [
-            {
-                "label": detection.label,
-                "bbox_2d": list(detection.bbox_2d),
-                "bbox_pixels": list(detection.bbox_pixels),
-                "center_pixels": [
-                    round(detection.center_pixels[0], 1),
-                    round(detection.center_pixels[1], 1),
-                ],
-            }
-            for detection in detections
-        ],
-    }
     print(json.dumps(result, indent=2))
 
 

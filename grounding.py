@@ -35,13 +35,18 @@ def build_messages(
     *,
     user_prompt: str = DEFAULT_USER_PROMPT,
     system_prompt: str = GROUNDING_SYSTEM_PROMPT,
+    max_pixels: int | None = None,
 ) -> list[dict[str, Any]]:
+    image_content: dict[str, Any] = {"type": "image", "image": image_path}
+    if max_pixels is not None:
+        image_content["max_pixels"] = max_pixels
+
     return [
         {"role": "system", "content": system_prompt},
         {
             "role": "user",
             "content": [
-                {"type": "image", "image": image_path},
+                image_content,
                 {"type": "text", "text": user_prompt},
             ],
         },
